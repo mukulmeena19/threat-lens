@@ -19,6 +19,14 @@ set(DPI_COMMON_SOURCES
     src/types.cpp
 )
 
+set(THREATLENS_FLOW_SOURCES
+    src/flow_features.cpp
+    src/flow_export.cpp
+    src/pcap_reader.cpp
+    src/packet_parser.cpp
+    src/sni_extractor.cpp
+)
+
 function(configure_packet_target target)
     target_include_directories(${target} PRIVATE ${PACKET_ANALYZER_INCLUDE_DIR})
     if(MSVC)
@@ -69,3 +77,17 @@ configure_packet_target(dpi_engine_mt)
 if(NOT MSVC)
     target_link_libraries(dpi_engine_mt PRIVATE Threads::Threads)
 endif()
+
+# Milestone-one flow reconstruction and versioned feature export.
+add_library(threatlens_flow STATIC ${THREATLENS_FLOW_SOURCES})
+configure_packet_target(threatlens_flow)
+
+add_executable(threatlens_analyzer src/threatlens_analyzer.cpp)
+target_link_libraries(threatlens_analyzer PRIVATE threatlens_flow)
+configure_packet_target(threatlens_analyzer)
+
+enable_testing()
+add_executable(flow_tests tests/flow_features_tests.cpp)
+target_link_libraries(flow_tests PRIVATE threatlens_flow)
+configure_packet_target(flow_tests)
+add_test(NAME threatlens_flow_tests COMMAND flow_tests)

@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "thresholds": {
+    "horizontal_scan_unique_destinations": 5,
+    "vertical_scan_unique_ports": 8,
+    "syn_flood_syn_count": 20,
+    "syn_flood_ack_ratio_max": 0.25,
+    "failed_connections": 5,
+    "dns_queries_per_source": 20,
+    "upload_download_ratio": 10.0,
+    "scan_window_seconds": 60,
+    "incident_window_seconds": 300
+  },
+  "blocked_ips": [],
+  "blocked_domains": []
+}

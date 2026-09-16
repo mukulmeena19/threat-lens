@@ -1,0 +1,24 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports: ["8000:8000"]
+    environment:
+      THREATLENS_ML_SERVICE_URL: http://ml:8001
+      THREATLENS_DATABASE: /data/threatlens.sqlite3
+    volumes: ["threatlens-data:/data"]
+    depends_on: [ml]
+  ml:
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+    ports: ["8001:8001"]
+  dashboard:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports: ["8080:80"]
+    depends_on: [api]
+volumes:
+  threatlens-data:

@@ -1,4 +1,215 @@
-# DPI Engine - Deep Packet Inspection System
+# ThreatLens: Explainable Hybrid Intrusion Detection and AI-Assisted Network Investigation
+
+ThreatLens delivers the complete local implementation described in
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md): a C++17 offline PCAP
+pipeline plus deterministic detections, optional ML inference, hybrid risk scoring,
+incident correlation, FastAPI persistence/API, and a React SOC dashboard. The existing
+packet-level and DPI CLIs remain available.
+
+## Quick start: native C++ pipeline
+
+Prerequisites: CMake 3.16 or newer and a C++17 compiler. The project does not require
+libpcap for offline files because its existing safe PCAP reader is retained.
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+ctest --test-dir build --output-on-failure
+build\threatlens_analyzer.exe test_dpi.pcap --jsonl build\flows.jsonl --csv build\flows.csv
+```
+
+On Linux/macOS, use `./build/threatlens_analyzer` instead. The bundled
+`test_dpi.pcap` is synthetic and safe for demonstrations. The
+analyzer accepts `--timeout SECONDS` and `--max-flows COUNT` to bound active state:
+
+```text
+threatlens_analyzer <pcap> [--jsonl FILE] [--csv FILE]
+                    [--timeout SECONDS] [--max-flows COUNT]
+```
+
+Each JSONL object contains `schema_version: "1.0"`, canonical flow identity data,
+directional counters, duration/rate features, packet-length and inter-arrival moments,
+TCP flag counts, DNS/HTTP/TLS observations, and reserved zero-valued risk fields for
+later detection phases. See [`docs/FLOW_FEATURE_SCHEMA.md`](docs/FLOW_FEATURE_SCHEMA.md)
+for the field contract and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the
+current and target architecture.
+
+## Full platform services
+
+The later milestones are implemented as a defensive service layer over the C++ flow
+export. Start the API with `uvicorn app.main:app --app-dir backend --port 8000`, the ML
+service with `uvicorn threatlens_ml.service:app --app-dir ml --port 8001`, and the
+dashboard with `cd frontend; npm install; npm run dev`. The API runs configurable rule
+detections, optional ML batch inference, explainable hybrid risk, deterministic
+incident correlation, MITRE mappings, evidence-only summaries, and simulation-only
+approval audit records. `docker compose up --build` starts the local API, ML service,
+and dashboard together.
+
+No LLM key is required: the incident-summary module uses a deterministic template. If
+`OPENAI_API_KEY` is configured, the optional provider receives only structured incident
+evidence and cannot alter labels or execute actions. Trained-model metrics remain
+pending until `ml/train.py` and `ml/evaluate.py` are run on a documented labelled
+dataset; the repository does not claim invented performance.
+
+The current managed development image has MinGW `g++` but does not have CMake; in that
+environment the equivalent manual commands are recorded in the milestone handoff,
+and the CMake commands above remain the supported native workflow.
+
+## Implemented capabilities
+
+ThreatLens is now an end-to-end, local-first network investigation platform:
+
+| Layer | Delivered capability |
+| --- | --- |
+| C++17 packet pipeline | Safe offline PCAP reading, IPv4/TCP/UDP parsing, HTTP/DNS/TLS observations, canonical bidirectional flow reconstruction, bounded state, and JSONL/CSV export. |
+| Deterministic detection | Configurable horizontal/vertical scans, failed TCP connections, SYN-flood-like behavior, DNS frequency, upload-ratio, and blocked-indicator rules. |
+| ML layer | Leakage-aware feature projection, reproducible Random Forest and Isolation Forest training, strict schema validation, metrics output, and a clearly labelled heuristic fallback when no model is installed. |
+| Risk and incidents | Explainable rule/classifier/anomaly score components, confidence and uncertainty, MITRE ATT&CK mappings, deterministic incident correlation, timelines, and evidence bundles. |
+| API and persistence | FastAPI upload/history/flow/alert/incident endpoints with SQLAlchemy storage. SQLite is the default; `THREATLENS_DATABASE_URL` can select another SQLAlchemy-compatible database. |
+| Dashboard | React/Vite SOC view with upload, search, severity/protocol summaries, flow and alert tables, incident evidence, model status, history, and explicit demo-data separation. |
+| AI assistance | Optional evidence-grounded incident summaries. The provider is not trusted with labels, scores, approvals, or execution authority. |
+| Response boundary | Approve/reject endpoints record simulated actions for audit purposes only; they do not block traffic, change hosts, or execute commands. |
+
+## Architecture
+
+```text
+PCAP -> C++ packet parser -> canonical flow features -> JSONL/CSV
+                                      |
+                                      v
+                         FastAPI ingestion and persistence
+                           |          |             |
+                    rule detections  ML service  risk scoring
+                           \          |             /
+                            -> incident correlation
+                               -> evidence summary
+                               -> React SOC dashboard
+```
+
+The flow schema is versioned independently from the services. See
+[`docs/FLOW_FEATURE_SCHEMA.md`](docs/FLOW_FEATURE_SCHEMA.md) and
+[`docs/ALERT_INCIDENT_SCHEMAS.md`](docs/ALERT_INCIDENT_SCHEMAS.md).
+
+## Run the complete local stack
+
+The commands below are PowerShell examples. Run each long-lived service in its own
+terminal. A project-local virtual environment keeps Python dependencies isolated.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt -r ml\requirements.txt
+
+# API terminal
+$env:PYTHONPATH = "backend;ml"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --port 8000
+
+# ML terminal (optional; the API uses a labelled heuristic fallback if it is absent)
+$env:PYTHONPATH = "ml"
+.\.venv\Scripts\python.exe -m uvicorn threatlens_ml.service:app --app-dir ml --port 8001
+
+# Dashboard terminal
+cd frontend
+npm install
+npm run dev
+```
+
+Open the Vite URL shown in the dashboard terminal. The API is available at
+`http://127.0.0.1:8000`; interactive API documentation is at `/docs`. To start all
+three services with containers instead:
+
+```powershell
+docker compose up --build
+```
+
+The compose stack exposes the dashboard on port 8080, the API on port 8000, and the
+ML service on port 8001. The API persists local state under `backend/data/` when the
+default SQLite database is used.
+
+## Train and evaluate a real ML model
+
+Training requires a documented labelled CSV with the feature columns described in
+[`docs/DATASET_PREPARATION.md`](docs/DATASET_PREPARATION.md). The label is kept outside
+the inference feature vector and leakage-prone identifiers/timestamps are rejected.
+
+```powershell
+$env:PYTHONPATH = "ml"
+.\.venv\Scripts\python.exe -m threatlens_ml.train data\flows.csv `
+  --label-field label --output ml\models --seed 42
+```
+
+For a reproducible comparison of rule-only, ML-only, hybrid, and hybrid-plus-incident
+correlation strategies:
+
+```powershell
+$env:PYTHONPATH = "ml"
+.\.venv\Scripts\python.exe ml\evaluate.py --dataset data\flows.csv `
+  --output ml\metrics\comparison.json
+```
+
+`ml/metrics/pending.json` intentionally contains pending values until a real labelled
+dataset is supplied. Synthetic fixtures are verification inputs, not claimed model
+performance.
+
+## API surface
+
+The main endpoints are:
+
+```text
+GET  /health
+POST /api/analyses                    upload a .pcap/.cap for background analysis
+GET  /api/analyses                    analysis history
+GET  /api/analyses/{id}               analysis status and summary
+GET  /api/flows                       filtered flow records
+GET  /api/alerts                      explainable detections
+GET  /api/incidents                   correlated investigations
+POST /api/incidents/{id}/approve-action
+POST /api/incidents/{id}/reject-action
+GET  /api/models/metrics
+```
+
+Upload handling uses a basename-only temporary file, extension and size checks,
+argument-list subprocess execution, and a timeout. The analyzer runs with
+`shell=False`; uploaded PCAP content is treated as data.
+
+## AI and security boundaries
+
+Rules and model outputs determine detections, scores, severity, and MITRE mappings.
+The optional LLM receives a small structured evidence bundle only to improve wording
+of an incident summary. Its response is schema-checked and falls back to a deterministic
+summary on error; it cannot change a label, approve an action, or run a command. No
+OpenAI key is required for local operation.
+
+## Verification status
+
+The completed implementation has been verified with:
+
+- C++ flow feature assertions and the bundled safe PCAP (`test_dpi.pcap`), including
+  JSONL schema validation and DNS/HTTP/TLS extraction checks.
+- Backend detection, risk, incident, and aggregation tests.
+- ML schema and leakage-rejection tests plus Python compilation checks.
+- An end-to-end API upload, persistence, alert/incident retrieval, and simulated
+  approval audit check.
+- A production frontend build and `docker compose config --quiet`.
+
+The bundled PCAP is synthetic and safe, but intentionally contains traffic patterns
+that demonstrate detections. It is not evidence of attack attribution. Full CMake and
+Docker execution depend on those tools being installed; the managed development image
+used for verification did not provide CMake or a threaded MinGW standard library.
+
+## Documentation map
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — component boundaries and data flow.
+- [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) — milestone mapping.
+- [`docs/TESTING.md`](docs/TESTING.md) — test commands and verification strategy.
+- [`docs/API.md`](docs/API.md) — request/response details.
+- [`docs/ML_TRAINING_GUIDE.md`](docs/ML_TRAINING_GUIDE.md) — training and model lifecycle.
+- [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) — assets, trust boundaries, and abuse cases.
+- [`docs/EVALUATION.md`](docs/EVALUATION.md) — honest evaluation protocol and pending metrics.
+- [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — supported protocol and deployment limits.
+- [`docs/ETHICS.md`](docs/ETHICS.md) — privacy, authorization, and responsible-use guidance.
+
+---
+
+## Legacy DPI engine reference
 
 
 This document explains **everything** about this project - from basic networking concepts to the complete code architecture. After reading this, you should understand exactly how packets flow through the system without needing to read the code.

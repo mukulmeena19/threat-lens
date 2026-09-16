@@ -6,3 +6,11 @@ out/
 *.pdb
 *.ilk
 compile_commands.json
+__pycache__/
+*.py[cod]
+backend/data/
+ml/models/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+.venv/

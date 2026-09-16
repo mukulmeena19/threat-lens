@@ -4,6 +4,7 @@
 #include "types.h"
 #include "thread_safe_queue.h"
 #include <thread>
+#include <mutex>
 #include <vector>
 #include <atomic>
 #include <memory>

@@ -1,0 +1,8 @@
+{
+  "status": "pending",
+  "message": "No trained experiment has been executed in this checkout.",
+  "rule_only": null,
+  "ml_only": null,
+  "hybrid": null,
+  "hybrid_with_incident_correlation": null
+}
